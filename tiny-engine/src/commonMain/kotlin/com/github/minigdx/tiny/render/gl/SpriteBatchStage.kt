@@ -13,6 +13,48 @@ import com.github.minigdx.tiny.render.shader.ShaderProgram
 import com.github.minigdx.tiny.render.shader.VertexShader
 import com.github.minigdx.tiny.resources.SpriteSheet
 
+data class SpriteBatchRenderDescriptor(
+    val scissorX: Int,
+    val scissorY: Int,
+    val scissorWidth: Int,
+    val scissorHeight: Int,
+    val spritesheetWidth: Float,
+    val spritesheetHeight: Float,
+    val textureUnit: Int?,
+    val dither: Int,
+    val paletteIndices: Array<Int>,
+) {
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (other !is SpriteBatchRenderDescriptor) return false
+
+        if (scissorX != other.scissorX) return false
+        if (scissorY != other.scissorY) return false
+        if (scissorWidth != other.scissorWidth) return false
+        if (scissorHeight != other.scissorHeight) return false
+        if (spritesheetWidth != other.spritesheetWidth) return false
+        if (spritesheetHeight != other.spritesheetHeight) return false
+        if (textureUnit != other.textureUnit) return false
+        if (dither != other.dither) return false
+        if (!paletteIndices.contentEquals(other.paletteIndices)) return false
+
+        return true
+    }
+
+    override fun hashCode(): Int {
+        var result = scissorX
+        result = 31 * result + scissorY
+        result = 31 * result + scissorWidth
+        result = 31 * result + scissorHeight
+        result = 31 * result + spritesheetWidth.hashCode()
+        result = 31 * result + spritesheetHeight.hashCode()
+        result = 31 * result + (textureUnit ?: 0)
+        result = 31 * result + dither
+        result = 31 * result + paletteIndices.contentHashCode()
+        return result
+    }
+}
+
 class SpriteBatchStage(
     gl: Kgl,
     private val gameOptions: GameOptions,
@@ -47,18 +89,28 @@ class SpriteBatchStage(
         program.enable(GL_SCISSOR_TEST)
     }
 
+    fun extractRenderDescriptor(key: SpriteBatchKey): SpriteBatchRenderDescriptor {
+        val clipper = key.clipper!!
+        return SpriteBatchRenderDescriptor(
+            scissorX = clipper.left,
+            scissorY = gameOptions.height - clipper.bottom,
+            scissorWidth = clipper.width,
+            scissorHeight = clipper.height,
+            spritesheetWidth = key.spriteSheet.width.toFloat(),
+            spritesheetHeight = key.spriteSheet.height.toFloat(),
+            textureUnit = key.spriteSheet.textureUnit,
+            dither = key.dither,
+            paletteIndices = key.palette.copyOf(),
+        )
+    }
+
     fun execute(
         key: SpriteBatchKey,
         batch: SpriteBatch,
     ) {
-        val clipper = key.clipper!!
+        val descriptor = extractRenderDescriptor(key)
 
-        val scissorX = clipper.left
-        val scissorY = gameOptions.height - clipper.bottom
-        val scissorWidth = clipper.width
-        val scissorHeight = clipper.height
-
-        program.scissor(scissorX, scissorY, scissorWidth, scissorHeight)
+        program.scissor(descriptor.scissorX, descriptor.scissorY, descriptor.scissorWidth, descriptor.scissorHeight)
 
         val colorsSwitch = key.palette
         val colorPaletteBuffer = ByteArray(256 * 256 * PixelFormat.RGBA)
@@ -85,14 +137,13 @@ class SpriteBatchStage(
                 // Flip the vertical
                 gameOptions.height.toFloat() * -1,
             )
-            vertexShader.uSpritesheet.apply(key.spriteSheet.width.toFloat(), key.spriteSheet.height.toFloat())
+            vertexShader.uSpritesheet.apply(descriptor.spritesheetWidth, descriptor.spritesheetHeight)
 
             // Fragment shader uniforms
             fragmentShader.paletteColors.applyRGBA(colorPaletteBuffer, 256, 256)
-            fragmentShader.uDither.apply(key.dither)
+            fragmentShader.uDither.apply(descriptor.dither)
 
-            val textureUnit = key.spriteSheet.textureUnit
-            checkNotNull(textureUnit) { "Texture unit should be already initialized!" }
+            val textureUnit = checkNotNull(descriptor.textureUnit) { "Texture unit should be already initialized!" }
             fragmentShader.spritesheet.applyTexture(textureUnit)
         }
 

@@ -27,7 +27,7 @@ class SpriteBatchKey(
     ): SpriteBatchKey {
         this._spriteSheet = spriteSheet
         this.dither = dither
-        this.palette = palette
+        this.palette = palette.copyOf()
         this.clipper = clipper
         return this
     }
@@ -52,7 +52,7 @@ class SpriteBatchKey(
         var result = dither
         result = 31 * result + (_spriteSheet?.hashCode() ?: 0)
         result = 31 * result + palette.contentHashCode()
-        result = 31 * result + clipper.hashCode()
+        result = 31 * result + (clipper?.hashCode() ?: 0)
         return result
     }
 }

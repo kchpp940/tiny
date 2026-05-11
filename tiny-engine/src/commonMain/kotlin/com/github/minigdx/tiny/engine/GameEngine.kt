@@ -2,14 +2,12 @@ package com.github.minigdx.tiny.engine
 
 import com.github.minigdx.tiny.Seconds
 import com.github.minigdx.tiny.file.VirtualFileSystem
-import com.github.minigdx.tiny.input.DefaultMouseProject
 import com.github.minigdx.tiny.input.InputHandler
 import com.github.minigdx.tiny.input.InputManager
 import com.github.minigdx.tiny.input.Key
 import com.github.minigdx.tiny.log.Logger
 import com.github.minigdx.tiny.lua.toTinyException
 import com.github.minigdx.tiny.platform.Platform
-import com.github.minigdx.tiny.platform.WindowManager
 import com.github.minigdx.tiny.platform.performance.PerformanceMetrics
 import com.github.minigdx.tiny.render.DefaultVirtualFrameBuffer
 import com.github.minigdx.tiny.render.VirtualFrameBuffer
@@ -51,7 +49,6 @@ class GameEngine(
 
     fun main() {
         val windowManager = platform.initWindowManager()
-        platform.updateProjector(windowManager)
 
         inputHandler = platform.initInputHandler()
         inputManager = platform.initInputManager()

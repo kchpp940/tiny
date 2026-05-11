@@ -9,7 +9,6 @@ import com.github.minigdx.tiny.file.AjaxStream
 import com.github.minigdx.tiny.file.ImageDataStream
 import com.github.minigdx.tiny.file.SoundDataSourceStream
 import com.github.minigdx.tiny.file.SourceStream
-import com.github.minigdx.tiny.input.DefaultMouseProject
 import com.github.minigdx.tiny.input.InputHandler
 import com.github.minigdx.tiny.input.InputManager
 import com.github.minigdx.tiny.platform.ImageData
@@ -45,8 +44,8 @@ class WebGlPlatform(
         return WindowManager(
             canvas.clientWidth,
             canvas.clientHeight,
-            canvas.width,
-            canvas.height,
+            canvas.clientWidth,
+            canvas.clientHeight,
         )
     }
 
@@ -81,10 +80,6 @@ class WebGlPlatform(
     override fun initInputHandler(): InputHandler = jsInputHandler
 
     override fun initInputManager(): InputManager = jsInputHandler
-
-    override fun updateProjector(windowManager: WindowManager) {
-        jsInputHandler.setProjector(DefaultMouseProject(gameOptions, windowManager))
-    }
 
     override fun io(): CoroutineDispatcher {
         return Dispatchers.Default

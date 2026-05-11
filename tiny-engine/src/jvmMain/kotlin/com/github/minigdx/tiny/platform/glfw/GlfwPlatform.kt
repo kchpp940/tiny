@@ -12,7 +12,6 @@ import com.github.minigdx.tiny.file.SourceStream
 import com.github.minigdx.tiny.file.VirtualFileSystem
 import com.github.minigdx.tiny.graphic.PixelArray
 import com.github.minigdx.tiny.graphic.PixelFormat.RGBA
-import com.github.minigdx.tiny.input.DefaultMouseProject
 import com.github.minigdx.tiny.input.InputHandler
 import com.github.minigdx.tiny.input.InputManager
 import com.github.minigdx.tiny.log.Logger
@@ -220,10 +219,6 @@ class GlfwPlatform(
 
     override fun initInputManager(): InputManager {
         return lwjglInputHandler
-    }
-
-    override fun updateProjector(windowManager: WindowManager) {
-        lwjglInputHandler.setProjector(DefaultMouseProject(gameOptions, windowManager))
     }
 
     override fun io(): CoroutineDispatcher = Dispatchers.IO

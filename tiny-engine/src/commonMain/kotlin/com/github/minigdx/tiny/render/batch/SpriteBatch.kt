@@ -32,6 +32,8 @@ class SpriteBatch : Batch<SpriteBatchInstance> {
         vertexIndex = 0
         uvsIndex = 0
         numberOfVertex = 0
+        vertex.fill(0f)
+        uvs.fill(0f)
     }
 
     companion object {

@@ -61,10 +61,10 @@ class FrameBufferStage(
         program.bindFramebuffer(GL_FRAMEBUFFER, null)
 
         program.viewport(
-            (gameOptions.gutter.first * gameOptions.zoom * windowManager.ratioWidth).toInt(),
-            (gameOptions.gutter.second * gameOptions.zoom * windowManager.ratioHeight).toInt(),
-            (gameOptions.width * gameOptions.zoom * windowManager.ratioWidth).toInt(),
-            (gameOptions.height * gameOptions.zoom * windowManager.ratioHeight).toInt(),
+            gameOptions.gutter.first * gameOptions.zoom * windowManager.ratioWidth,
+            gameOptions.gutter.second * gameOptions.zoom * windowManager.ratioHeight,
+            gameOptions.width * gameOptions.zoom * windowManager.ratioWidth,
+            gameOptions.height * gameOptions.zoom * windowManager.ratioHeight,
         )
 
         program.clearColor(0f, 0f, 0f, 1.0f)
