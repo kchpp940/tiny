@@ -20,7 +20,7 @@ import kotlin.experimental.and
 
 class JsInputHandler(
     private val canvas: HTMLCanvasElement,
-    private val projector: MouseProject,
+    private var projector: MouseProject,
 ) : InputHandler, InputManager {
     init {
         canvas.addEventListener("keydown", ::keyDown, false)
@@ -102,7 +102,6 @@ class JsInputHandler(
 
             val gamePosition = projector.project(x, y)
             if (gamePosition == null) {
-                // the mouse is in the canvas but NOT in the game screen.
                 isMouseInsideCanvas = false
             } else {
                 val (gameX, gameY) = gamePosition
@@ -196,7 +195,6 @@ class JsInputHandler(
     }
 
     private fun firstUserInteraction() {
-        // See: https://developer.chrome.com/blog/autoplay?hl=fr#webaudio
         firstUserInteractionCallback?.invoke()?.also {
             firstUserInteractionCallback = null
         }
@@ -252,5 +250,9 @@ class JsInputHandler(
     override fun onFirstUserInteraction(callback: () -> Unit) {
         canvas.addEventListener("onClick", { callback() }, false)
         firstUserInteractionCallback = callback
+    }
+
+    fun setProjector(newProjector: MouseProject) {
+        projector = newProjector
     }
 }

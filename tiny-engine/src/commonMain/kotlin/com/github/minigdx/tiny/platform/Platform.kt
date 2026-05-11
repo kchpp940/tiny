@@ -71,6 +71,13 @@ interface Platform {
     fun initInputManager(): InputManager
 
     /**
+     * Update the mouse projector with the correct window manager settings.
+     * This should be called after initWindowManager() to ensure proper
+     * coordinate mapping between input coordinates and game coordinates.
+     */
+    fun updateProjector(windowManager: WindowManager) = Unit
+
+    /**
      * Initialise the sound manager.
      */
     fun initSoundManager(inputHandler: InputHandler): SoundManager

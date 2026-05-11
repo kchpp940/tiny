@@ -5,19 +5,19 @@ package com.github.minigdx.tiny.platform
  */
 class WindowManager(
     /**
-     * Width of the window
+     * Width of the window (in window coordinates)
      */
     val windowWidth: Int,
     /**
-     * Height of the window
+     * Height of the window (in window coordinates)
      */
     val windowHeight: Int,
     /**
-     * Width of the window on the screen (resolution dependent)
+     * Width of the window on the screen (in framebuffer pixels, resolution dependent)
      */
     screenWidth: Int,
     /**
-     * Height of the window on the screen (resolution dependent)
+     * Height of the window on the screen (in framebuffer pixels, resolution dependent)
      */
     screenHeight: Int,
 ) {
@@ -27,10 +27,10 @@ class WindowManager(
     var screenHeight: Int = screenHeight
         private set
 
-    var ratioWidth: Int = screenWidth / windowWidth
+    var ratioWidth: Float = screenWidth.toFloat() / windowWidth.toFloat()
         private set
 
-    var ratioHeight: Int = screenHeight / windowHeight
+    var ratioHeight: Float = screenHeight.toFloat() / windowHeight.toFloat()
         private set
 
     /**
@@ -42,7 +42,7 @@ class WindowManager(
     ) {
         screenWidth = newWidth
         screenHeight = newHeight
-        ratioWidth = newWidth / windowWidth
-        ratioHeight = newHeight / windowHeight
+        ratioWidth = newWidth.toFloat() / windowWidth.toFloat()
+        ratioHeight = newHeight.toFloat() / windowHeight.toFloat()
     }
 }

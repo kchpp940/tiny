@@ -31,7 +31,7 @@ import org.lwjgl.glfw.GLFWWindowFocusCallback
 import java.nio.DoubleBuffer
 import java.util.concurrent.ConcurrentLinkedQueue
 
-class LwjglInput(private val projector: MouseProject) : InputHandler, InputManager {
+class LwjglInput(private var projector: MouseProject) : InputHandler, InputManager {
     private val touchManager = TouchManager(UNKNOWN_KEY)
 
     private sealed class RemoteKeyEvent {
@@ -113,7 +113,6 @@ class LwjglInput(private val projector: MouseProject) : InputHandler, InputManag
                 }
             },
         )
-        // see https://github.com/LWJGL/lwjgl3-wiki/wiki/2.6.3-Input-handling-with-GLFW
         glfwSetMouseButtonCallback(
             windowAddress,
             object : GLFWMouseButtonCallback() {
@@ -165,12 +164,10 @@ class LwjglInput(private val projector: MouseProject) : InputHandler, InputManag
     }
 
     override fun record() {
-        // Update mouse position only when it has changed
         if (isMouseInsideWindow && mousePositionDirty) {
             glfwGetCursorPos(window, b1, b2)
             val gamePosition = projector.project(b1[0].toFloat(), b2[0].toFloat())
             if (gamePosition == null) {
-                // the mouse is in the window but NOT in the game screen
                 isMouseInsideGameScreen = false
             } else {
                 isMouseInsideGameScreen = true
@@ -184,7 +181,6 @@ class LwjglInput(private val projector: MouseProject) : InputHandler, InputManag
     }
 
     override fun reset() {
-        // Drain remote key events into TouchManager (thread-safe: polled on game loop thread)
         var event = remoteKeyEvents.poll()
         while (event != null) {
             when (event) {
@@ -224,4 +220,8 @@ class LwjglInput(private val projector: MouseProject) : InputHandler, InputManag
 
     override val currentTouch: Vector2
         get() = mousePosition
+
+    fun setProjector(newProjector: MouseProject) {
+        projector = newProjector
+    }
 }
