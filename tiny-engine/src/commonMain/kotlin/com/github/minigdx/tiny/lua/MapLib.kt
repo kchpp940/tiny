@@ -24,6 +24,7 @@ import org.luaj.vm2.LuaTable
 import org.luaj.vm2.LuaValue
 import org.luaj.vm2.lib.LibFunction
 import org.luaj.vm2.lib.OneArgFunction
+import org.luaj.vm2.lib.ThreeArgFunction
 import org.luaj.vm2.lib.TwoArgFunction
 import kotlin.math.floor
 
@@ -181,6 +182,28 @@ class MapLib(
             arg1: LuaValue,
             arg2: LuaValue,
         ): LuaValue {
+            return convertFromCell(arg1, arg2, null)
+        }
+
+        @TinyCall("Convert the cell coordinates from a table {cx,cy} into screen coordinates as a table {x,y}.")
+        override fun call(
+            @TinyArg("cell", type = LuaType.TABLE) arg: LuaValue,
+        ): LuaValue = super.call(arg)
+
+        @TinyCall("Convert the cell coordinates with optional layer parameter.")
+        override fun call(
+            arg1: LuaValue,
+            arg2: LuaValue,
+            arg3: LuaValue,
+        ): LuaValue {
+            return convertFromCell(arg1, arg2, arg3)
+        }
+
+        private fun convertFromCell(
+            arg1: LuaValue,
+            arg2: LuaValue,
+            layerArg: LuaValue?,
+        ): LuaValue {
             val (cx, cy) =
                 if (arg1.istable()) {
                     arg1["cx"].toint() to arg1["cy"].toint()
@@ -188,17 +211,17 @@ class MapLib(
                     arg1.checkint() to arg2.checkint()
                 }
 
-            // FIXME: I believe I should instead use the grid size of the layer.
+            val level = activeLevel()
+            val layer = layerArg?.let { layerIndex(it) }?.let { level?.layerInstances?.getOrNull(it) }
+            val gridSize = layer?.__gridSize?.toDouble() ?: spriteSize.first.toDouble()
+            val offsetX = layer?.__pxTotalOffsetX ?: 0
+            val offsetY = layer?.__pxTotalOffsetY ?: 0
+
             return LuaTable(2, 2).apply {
-                set("x", valueOf(cx * spriteSize.first.toDouble()))
-                set("y", valueOf(cy * spriteSize.second.toDouble()))
+                set("x", valueOf(cx * gridSize + offsetX))
+                set("y", valueOf(cy * gridSize + offsetY))
             }
         }
-
-        @TinyCall("Convert the cell coordinates from a table {cx,cy} into screen coordinates as a table {x,y}.")
-        override fun call(
-            @TinyArg("cell", type = LuaType.TABLE) arg: LuaValue,
-        ): LuaValue = super.call(arg)
     }
 
     @TinyFunction(
@@ -212,6 +235,28 @@ class MapLib(
             @TinyArg("x") arg1: LuaValue,
             @TinyArg("y") arg2: LuaValue,
         ): LuaValue {
+            return convertToCell(arg1, arg2, null)
+        }
+
+        @TinyCall("Convert the coordinates from a table {x,y} into cell coordinates as a table {cx,cy}.")
+        override fun call(
+            @TinyArg("coordinates", type = LuaType.TABLE) arg: LuaValue,
+        ) = super.call(arg)
+
+        @TinyCall("Convert the coordinates with optional layer parameter.")
+        override fun call(
+            arg1: LuaValue,
+            arg2: LuaValue,
+            arg3: LuaValue,
+        ): LuaValue {
+            return convertToCell(arg1, arg2, arg3)
+        }
+
+        private fun convertToCell(
+            arg1: LuaValue,
+            arg2: LuaValue,
+            layerArg: LuaValue?,
+        ): LuaValue {
             val (x, y) =
                 if (arg1.istable()) {
                     arg1["x"].toint() to arg1["y"].toint()
@@ -219,16 +264,17 @@ class MapLib(
                     arg1.checkint() to arg2.checkint()
                 }
 
+            val level = activeLevel()
+            val layer = layerArg?.let { layerIndex(it) }?.let { level?.layerInstances?.getOrNull(it) }
+            val gridSize = layer?.__gridSize?.toDouble() ?: spriteSize.first.toDouble()
+            val offsetX = layer?.__pxTotalOffsetX ?: 0
+            val offsetY = layer?.__pxTotalOffsetY ?: 0
+
             return LuaTable(2, 2).apply {
-                set("cx", valueOf(floor(x / spriteSize.first.toDouble())))
-                set("cy", valueOf(floor(y / spriteSize.second.toDouble())))
+                set("cx", valueOf(floor((x - offsetX) / gridSize)))
+                set("cy", valueOf(floor((y - offsetY) / gridSize)))
             }
         }
-
-        @TinyCall("Convert the coordinates from a table {x,y} into cell coordinates as a table {cx,cy}.")
-        override fun call(
-            @TinyArg("coordinates", type = LuaType.TABLE) arg: LuaValue,
-        ) = super.call(arg)
     }
 
     @TinyFunction("Get the flag from a tile, using cell coordinates.")
@@ -268,8 +314,8 @@ class MapLib(
                 a.checkint(),
                 b.checkint(),
             ) { layer, x, y ->
-                val cx = x / layer.__gridSize
-                val cy = y / layer.__gridSize
+                val cx = (x - layer.__pxTotalOffsetX) / layer.__gridSize
+                val cy = (y - layer.__pxTotalOffsetY) / layer.__gridSize
                 cx + cy * layer.__cWid
             }
         }
@@ -287,8 +333,8 @@ class MapLib(
                 a.checkint(),
                 b.checkint(),
             ) { l, x, y ->
-                val cx = x / l.__gridSize
-                val cy = y / l.__gridSize
+                val cx = (x - l.__pxTotalOffsetX) / l.__gridSize
+                val cy = (y - l.__pxTotalOffsetY) / l.__gridSize
                 cx + cy * l.__cWid
             }
         }
@@ -493,13 +539,15 @@ entity.fields -- access custom field of the entity
             layer: Layer,
         ) {
             val tileset = world.tilesset[layer.__tilesetRelPath!!]!!
+            val offsetX = layer.__pxTotalOffsetX
+            val offsetY = layer.__pxTotalOffsetY
 
             layer.gridTiles?.forEach { tile ->
-                drawTile(tileset, layer.__gridSize, tile)
+                drawTile(tileset, layer.__gridSize, tile, offsetX, offsetY)
             }
 
             layer.autoLayerTiles?.forEach { tile ->
-                drawTile(tileset, layer.__gridSize, tile)
+                drawTile(tileset, layer.__gridSize, tile, offsetX, offsetY)
             }
         }
     }
@@ -508,6 +556,8 @@ entity.fields -- access custom field of the entity
         tileset: SpriteSheet,
         tileSize: GridInt,
         tile: Tile,
+        offsetX: Int = 0,
+        offsetY: Int = 0,
     ) {
         fun Int.toFlip(): Pair<Boolean, Boolean> {
             return ((this and 0x01) == 0x01) to ((this and 0x02) == 0x02)
@@ -522,8 +572,8 @@ entity.fields -- access custom field of the entity
             srcY,
             tileSize,
             tileSize,
-            destX,
-            destY,
+            destX + offsetX,
+            destY + offsetY,
             flipX,
             flipY,
         )

@@ -118,11 +118,9 @@ sealed interface Layer {
     val __cHei: GridInt
     val __gridSize: GridInt
 
-    // optional offset that could happen when resizing levels
-    val pxOffsetX: Int
+    val __pxTotalOffsetX: Int
 
-    // optional offset that could happen when resizing levels
-    val pxOffsetY: Int
+    val __pxTotalOffsetY: Int
 
     val seed: Long
 
@@ -145,8 +143,8 @@ sealed interface Layer {
         override val __cWid: GridInt,
         override val __cHei: GridInt,
         override val __gridSize: GridInt,
-        override val pxOffsetX: Int,
-        override val pxOffsetY: Int,
+        override val __pxTotalOffsetX: Int,
+        override val __pxTotalOffsetY: Int,
         override val seed: Long,
         /**
          * A list of all values in the IntGrid layer, stored in CSV format (Comma Separated Values).
@@ -184,8 +182,8 @@ sealed interface Layer {
         override val __cWid: GridInt,
         override val __cHei: GridInt,
         override val __gridSize: GridInt,
-        override val pxOffsetX: Int,
-        override val pxOffsetY: Int,
+        override val __pxTotalOffsetX: Int,
+        override val __pxTotalOffsetY: Int,
         override val seed: Long,
         override val autoLayerTiles: List<Tile>,
         /**
@@ -217,8 +215,8 @@ sealed interface Layer {
         override val __cWid: GridInt,
         override val __cHei: GridInt,
         override val __gridSize: GridInt,
-        override val pxOffsetX: Int,
-        override val pxOffsetY: Int,
+        override val __pxTotalOffsetX: Int,
+        override val __pxTotalOffsetY: Int,
         override val seed: Long,
         override val gridTiles: List<Tile>,
         /**
@@ -250,8 +248,8 @@ sealed interface Layer {
         override val __cWid: GridInt,
         override val __cHei: GridInt,
         override val __gridSize: GridInt,
-        override val pxOffsetX: Int,
-        override val pxOffsetY: Int,
+        override val __pxTotalOffsetX: Int,
+        override val __pxTotalOffsetY: Int,
         override val seed: Long,
         override val entityInstances: List<Entity>,
         /**
