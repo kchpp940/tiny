@@ -16,12 +16,15 @@ import kotlin.math.roundToInt
  * @param alive Controls the mixer thread lifecycle
  * @param queue Output queue for processed audio chunks
  */
-class MixerGateway(var alive: Boolean = true, val queue: BlockingQueue<ByteArray>) : Thread("mixer-gateway") {
+class MixerGateway(
+    var alive: Boolean = true,
+    val queue: BlockingQueue<ByteArray>,
+    private val getMasterVolume: () -> Float = { 1f },
+) : Thread("mixer-gateway") {
     init {
         isDaemon = true
     }
 
-    /** Buffer for mixing audio samples from all active sounds */
     val mixBuffer = FloatArray(CHUNK_SIZE)
 
     val format = AudioFormat(SAMPLE_RATE.toFloat(), BITS_PER_SAMPLE, CHANNELS, IS_SIGNED, IS_BIG_ENDIAN)
@@ -38,56 +41,47 @@ class MixerGateway(var alive: Boolean = true, val queue: BlockingQueue<ByteArray
         line.close()
     }
 
-    /**
-     * Main mixing loop that runs in a separate thread.
-     * Continuously processes all active sounds and outputs mixed audio chunks.
-     */
     override fun run() {
         priority = Thread.MAX_PRIORITY
 
         try {
             while (alive) {
-                // Clear the mix buffer for the next chunk
                 mixBuffer.fill(0f)
 
-                // Skip processing if no sounds are playing
-                if (sounds.isEmpty()) continue
+                if (sounds.isEmpty()) {
+                    queue.put(playSoundFromFloats(mixBuffer))
+                    sleep(((CHUNK_DURATION.toFloat() * 0.5f) * 1000f).toLong())
+                    continue
+                }
 
-                // Process each active sound
+                val masterVolume = getMasterVolume()
+
                 sounds
                     .filter { !it.stop }
                     .forEach { sound ->
                         val chunk = sound.nextChunk(CHUNK_SIZE)
-                        var mixIndex = 0
-                        // Mix current sound chunk into the mix buffer
                         (0 until chunk.size).forEach { i ->
-                            mixBuffer[mixIndex] = softClip(mixBuffer[mixIndex] + chunk[i])
-                            mixIndex++
+                            mixBuffer[i] += chunk[i] * masterVolume
                         }
                     }
 
-                // Remove finished or stopped sounds
                 sounds.removeIf { it.stop }
 
-                // Convert mixed audio to bytes and queue for output
+                (mixBuffer.indices).forEach { i ->
+                    mixBuffer[i] = softClip(mixBuffer[i])
+                }
+
                 queue.put(playSoundFromFloats(mixBuffer))
-                // Sleep for half the chunk duration to maintain smooth playback
                 sleep(((CHUNK_DURATION.toFloat() * 0.5f) * 1000f).toLong())
             }
         } catch (_: InterruptedException) {
-            // Shutdown requested
         } finally {
             line.close()
         }
     }
 
-    /** Thread-safe collection of active sound handlers */
     private val sounds = ConcurrentLinkedQueue<JavaSoundHandler>()
 
-    /**
-     * Add a sound handler to the mixer queue for processing.
-     * @param sound The sound handler to add to the mixing pipeline
-     */
     fun add(sound: JavaSoundHandler) {
         sounds.add(sound)
     }

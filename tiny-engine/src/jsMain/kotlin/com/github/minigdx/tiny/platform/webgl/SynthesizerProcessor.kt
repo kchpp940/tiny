@@ -14,8 +14,7 @@ import web.audio.AudioWorkletProcessorReference
 import web.events.EventHandler
 
 class SynthesizerProcessor : AudioWorkletProcessor() {
-    private var currentInstrumentPlayer: InstrumentPlayer? = null
-
+    private val activePlayers = mutableMapOf<Int, InstrumentPlayer>()
     private val logger = StdOutLogger("SynthesizerProcessor")
 
     init {
@@ -27,15 +26,23 @@ class SynthesizerProcessor : AudioWorkletProcessor() {
                 "noteOn" -> {
                     val note = data.note as? Int
                     val instrumentJson = data.instrument as? String
+                    val reset = data.reset as? Boolean ?: false
 
                     if (instrumentJson != null && note != null) {
                         try {
-                            val instrument = Json.decodeFromString<Instrument>(instrumentJson)
-                            // Stop current note if any
-                            currentInstrumentPlayer?.close()
-                            // Create new player and start note
-                            currentInstrumentPlayer = InstrumentPlayer(instrument)
-                            currentInstrumentPlayer?.noteOn(Note.entries[note])
+                            if (reset) {
+                                activePlayers[note]?.reset()
+                            }
+
+                            val existingPlayer = activePlayers[note]
+                            if (existingPlayer != null && !reset) {
+                                existingPlayer.noteOn(Note.entries[note])
+                            } else {
+                                val instrument = Json.decodeFromString<Instrument>(instrumentJson)
+                                val player = InstrumentPlayer(instrument)
+                                activePlayers[note] = player
+                                player.noteOn(Note.entries[note])
+                            }
                         } catch (e: Exception) {
                             logger.error("AUDIO", e) { "Error while processing audio" }
                         }
@@ -44,7 +51,7 @@ class SynthesizerProcessor : AudioWorkletProcessor() {
                 "noteOff" -> {
                     val note = data.note as? Int
                     if (note != null) {
-                        currentInstrumentPlayer?.noteOff(Note.entries[note])
+                        activePlayers[note]?.noteOff(Note.entries[note])
                     }
                 }
                 else -> {
@@ -59,22 +66,23 @@ class SynthesizerProcessor : AudioWorkletProcessor() {
         outputs: ReadonlyArray<ReadonlyArray<Float32Array<*>>>,
         parameters: ReadonlyRecord<AudioParamName, Float32Array<*>>,
     ): Boolean {
-        // Get the first output channel (mono output)
         val output = outputs[0][0]
 
-        // Generate audio samples
-        val player = currentInstrumentPlayer
-        if (player != null) {
-            // Fill the output buffer with generated samples
-            for (i in 0 until output.length) {
-                val sample = player.generate()
-                output[i] = sample
+        val toRemove = mutableListOf<Int>()
+
+        for (i in 0 until output.length) {
+            var sample = 0f
+            activePlayers.entries.forEach { (note, player) ->
+                sample += player.generate()
+                if (player.isFinished()) {
+                    toRemove.add(note)
+                }
             }
-        } else {
-            // No active player, output silence
-            for (i in 0 until output.length) {
-                output[i] = 0f
-            }
+            output[i] = sample
+        }
+
+        toRemove.distinct().forEach { note ->
+            activePlayers.remove(note)
         }
 
         return true
@@ -85,7 +93,6 @@ class SynthesizerProcessor : AudioWorkletProcessor() {
         parameterDescriptors = arrayOf(),
     ) {
         init {
-            // WA to force Kotlin/JS don't remove class members (like `process`)
             requireNotNull(::SynthesizerProcessor)
         }
     }

@@ -46,6 +46,7 @@ class NoteEventPool : ObjectPool<NoteEvent>(1000) {
 class StreamingAudioThread(
     private val queue: ConcurrentLinkedQueue<NoteEvent>,
     private val noteEventPool: NoteEventPool,
+    private val getMasterVolume: () -> Float,
 ) : Thread("tiny-streaming-audio-thread") {
     init {
         isDaemon = true
@@ -98,17 +99,24 @@ class StreamingAudioThread(
 
     private fun generateSamples(floatData: FloatArray) {
         val buffer = ByteBuffer.wrap(byteBuffer).order(ByteOrder.LITTLE_ENDIAN)
+        val masterVolume = getMasterVolume()
+
+        val toRemove = mutableListOf<InstrumentPlayer>()
+
         (0 until BUFFER_SIZE).forEach { sample ->
             floatData[sample] = 0f
             instrumentPlayers.forEach { instrumentPlayer ->
-                floatData[sample] += instrumentPlayer.generate()
+                floatData[sample] += instrumentPlayer.generate(masterVolume)
             }
-            floatData[sample] = softClip(floatData[sample] * DEFAULT_MASTER_VOLUME)
+            floatData[sample] = softClip(floatData[sample])
 
             val sampleValue = (floatData[sample] * 32767f).toInt().coerceIn(-32768, 32767)
 
             buffer.putShort(sampleValue.toShort())
         }
+
+        instrumentPlayers.filterTo(toRemove) { it.isFinished() }
+        toRemove.forEach { instrumentPlayers.remove(it) }
     }
 
     private fun processEvents() {
@@ -117,13 +125,15 @@ class StreamingAudioThread(
         while (event != null && count < MAX_EVENTS) {
             when (event.type) {
                 NoteEventType.NOTE_ON -> {
-                    event.instrumentPlayer?.noteOn(event.note!!)
-                    instrumentPlayers.add(event.instrumentPlayer!!)
+                    val player = event.instrumentPlayer!!
+                    player.noteOn(event.note!!)
+                    if (!instrumentPlayers.contains(player)) {
+                        instrumentPlayers.add(player)
+                    }
                 }
 
                 NoteEventType.NOTE_OFF -> {
                     event.instrumentPlayer?.noteOff(event.note!!)
-                    // Don't remove immediately - let the release phase play out
                 }
             }
             noteEventPool.free(event)
@@ -142,18 +152,18 @@ class StreamingAudioThread(
 class JavaSoundManager : SoundManager() {
     private val bufferQueue: BlockingQueue<ByteArray> = ArrayBlockingQueue(10)
 
-    private val mixer = MixerGateway(queue = bufferQueue)
+    private val mixer = MixerGateway(queue = bufferQueue, getMasterVolume = { masterVolume })
     private val soundPort = SoundPort(queue = bufferQueue)
 
     private val concurrentLinkedQueue = ConcurrentLinkedQueue<NoteEvent>()
     private val noteEventPool = NoteEventPool()
 
-    // Store active instrument players by note
     private val activeInstrumentPlayers = mutableMapOf<Note, InstrumentPlayer>()
 
     private val streamingAudioThread = StreamingAudioThread(
         concurrentLinkedQueue,
         noteEventPool,
+        { masterVolume },
     )
 
     override fun initSoundManager(inputHandler: InputHandler) {
@@ -166,6 +176,17 @@ class JavaSoundManager : SoundManager() {
         note: Note,
         instrument: Instrument,
     ) {
+        val existingPlayer = activeInstrumentPlayers[note]
+        if (existingPlayer != null) {
+            existingPlayer.reset()
+            val event = noteEventPool.obtain()
+            event.type = NoteEventType.NOTE_ON
+            event.note = note
+            event.instrumentPlayer = existingPlayer
+            concurrentLinkedQueue.add(event)
+            return
+        }
+
         val instrumentPlayer = InstrumentPlayer(instrument)
         activeInstrumentPlayers[note] = instrumentPlayer
 

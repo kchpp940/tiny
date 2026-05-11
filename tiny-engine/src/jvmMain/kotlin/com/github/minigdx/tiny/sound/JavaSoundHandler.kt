@@ -7,9 +7,6 @@ class JavaSoundHandler(
     private val mixerGateway: MixerGateway,
     private val soundManager: SoundManager,
 ) : SoundHandler {
-    /**
-     * Legacy constructor
-     */
     constructor(data: FloatArray, mixerGateway: MixerGateway, soundManager: SoundManager) : this(
         BufferedChunkGenerator(data),
         mixerGateway,
@@ -20,12 +17,16 @@ class JavaSoundHandler(
     var stop: Boolean = false
 
     override fun play() {
+        stop = false
         loop = false
+        reset()
         mixerGateway.add(this)
     }
 
     override fun loop() {
+        stop = false
         loop = true
+        reset()
         mixerGateway.add(this)
     }
 
@@ -35,6 +36,12 @@ class JavaSoundHandler(
     }
 
     override fun isPlaying(): Boolean = !stop
+
+    private fun reset() {
+        if (chunkGenerator is BufferedChunkGenerator) {
+            chunkGenerator.reset()
+        }
+    }
 
     override fun nextChunk(samples: Int): FloatData {
         val chunk = chunkGenerator.generateChunk(samples)

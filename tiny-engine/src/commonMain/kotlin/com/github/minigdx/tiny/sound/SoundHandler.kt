@@ -42,6 +42,10 @@ class BufferedChunkGenerator(private val data: FloatArray) : ChunkGenerator {
 
     private val chunk = FloatData(data.size)
 
+    fun reset() {
+        position = 0
+    }
+
     override fun generateChunk(samples: Int): FloatData {
         chunk.copyFrom(data, position, position + samples)
         position = min(position + samples, data.size)

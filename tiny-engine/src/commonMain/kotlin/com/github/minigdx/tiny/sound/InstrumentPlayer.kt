@@ -7,9 +7,7 @@ import com.github.minigdx.tiny.sound.SoundManager.Companion.SAMPLE_RATE
 
 class InstrumentPlayer(private val instrument: Instrument) {
     class NoteProgress(
-        // note managed
         var note: Note = Note.C0,
-        // progress of the note playing
         var noteOnProgress: Sample = 0,
         var noteOffProgress: Sample = 0,
     ) {
@@ -23,6 +21,11 @@ class InstrumentPlayer(private val instrument: Instrument) {
 
         fun isCompleted(release: Sample): Boolean {
             return noteOffProgress > release
+        }
+
+        fun reset() {
+            noteOnProgress = 0
+            noteOffProgress = 0
         }
 
         override fun toString(): String {
@@ -44,8 +47,8 @@ class InstrumentPlayer(private val instrument: Instrument) {
         dutyCycle0 = { instrument.dutyCycle },
     )
 
-    private val notesOn = mutableSetOf<NoteProgress>()
-    private val notesOff = mutableSetOf<NoteProgress>()
+    private val notesOn = mutableMapOf<Note, NoteProgress>()
+    private val notesOff = mutableMapOf<Note, NoteProgress>()
 
     private val noteProgressPool = object : ObjectPool<NoteProgress>(100) {
         override fun newInstance(): NoteProgress {
@@ -53,41 +56,41 @@ class InstrumentPlayer(private val instrument: Instrument) {
         }
 
         override fun destroyInstance(obj: NoteProgress) {
-            obj.noteOnProgress = 0
-            obj.noteOffProgress = 0
+            obj.reset()
         }
     }
 
     fun noteOn(note: Note) {
-        val progress = noteProgressPool.obtain()
+        val existingOn = notesOn[note]
+        if (existingOn != null) {
+            existingOn.reset()
+            return
+        }
+
+        val existingOff = notesOff.remove(note)
+        val progress = existingOff ?: noteProgressPool.obtain()
+        progress.reset()
         progress.note = note
-        notesOn.add(progress)
+        notesOn[note] = progress
     }
 
     fun noteOff(note: Note) {
-        val currentProgress = notesOn.find { it.note == note } ?: noteProgressPool.obtain().apply {
-            this.note = note
-        }
-
-        notesOn.remove(currentProgress)
-        notesOff.add(currentProgress)
+        val progress = notesOn.remove(note) ?: return
+        notesOff[note] = progress
     }
 
     fun isNoteOn(note: Note): Boolean {
-        val progress = noteProgressPool.obtain()
-        progress.note = note
-        return notesOn.contains(progress).also { noteProgressPool.free(progress) }
+        return notesOn.containsKey(note)
     }
 
     fun isNoteOff(note: Note): Boolean {
-        val progress = noteProgressPool.obtain()
-        progress.note = note
-        return notesOff.contains(progress).also { noteProgressPool.free(progress) }
+        return notesOff.containsKey(note)
     }
 
-    fun generate(): Float {
+    fun generate(masterVolume: Float = 1f): Float {
         var result = 0f
-        notesOn.forEach { noteProgress ->
+
+        notesOn.values.forEach { noteProgress ->
             var sample = harmonizer.generate(
                 noteProgress.note,
                 noteProgress.noteOnProgress + noteProgress.noteOffProgress,
@@ -105,7 +108,10 @@ class InstrumentPlayer(private val instrument: Instrument) {
             noteProgress.noteOnProgress++
         }
 
-        notesOff.forEach { noteProgress ->
+        val release = envelop.release0()
+        val toBeRemoved = mutableListOf<NoteProgress>()
+
+        notesOff.values.forEach { noteProgress ->
             var sample = harmonizer.generate(
                 noteProgress.note,
                 noteProgress.noteOnProgress + noteProgress.noteOffProgress,
@@ -125,22 +131,30 @@ class InstrumentPlayer(private val instrument: Instrument) {
             }
             sample *= env
             result += sample
+
+            if (noteProgress.isCompleted(release)) {
+                toBeRemoved.add(noteProgress)
+            }
         }
 
-        val release = envelop.release0()
-        val toBeRemoved = notesOff.filter { noteProgress -> noteProgress.isCompleted(release) }
+        toBeRemoved.forEach { progress ->
+            notesOff.remove(progress.note)
+            noteProgressPool.free(progress)
+        }
 
-        notesOff.removeAll(toBeRemoved.toSet())
-        noteProgressPool.free(toBeRemoved)
-
-        // Hard limiter
-        return result
+        return result * masterVolume
     }
 
     fun close() {
-        notesOn.forEach { it.noteOnProgress = 0 }
-        notesOff.addAll(notesOn)
+        notesOff.putAll(notesOn)
         notesOn.clear()
+    }
+
+    fun reset() {
+        notesOn.values.forEach { noteProgressPool.free(it) }
+        notesOff.values.forEach { noteProgressPool.free(it) }
+        notesOn.clear()
+        notesOff.clear()
     }
 
     fun isFinished(): Boolean {

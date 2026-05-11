@@ -12,21 +12,35 @@ class WebSoundHandler(
 ) : SoundHandler {
     private var audioNode: AudioBufferSourceNode? = null
     private var playing = false
+    private var looping = false
 
     override fun play() {
+        stopInternal()
+        looping = false
         audioNode = soundManager.playChunkGenerator(chunkGenerator)
         playing = true
         audioNode?.onended = EventHandler { playing = false }
     }
 
     override fun loop() {
+        stopInternal()
+        looping = true
         audioNode = soundManager.playChunkGenerator(chunkGenerator, loop = true)
         playing = true
     }
 
-    override fun stop() {
+    private fun stopInternal() {
+        if (playing) {
+            audioNode?.stop()
+            audioNode?.onended = null
+        }
+        audioNode = null
         playing = false
-        audioNode?.stop()
+        looping = false
+    }
+
+    override fun stop() {
+        stopInternal()
         soundManager.removeSoundHandler(this)
     }
 

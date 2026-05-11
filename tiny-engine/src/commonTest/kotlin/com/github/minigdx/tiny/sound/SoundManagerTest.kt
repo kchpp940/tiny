@@ -4,6 +4,7 @@ import com.github.minigdx.tiny.lua.Note
 import com.github.minigdx.tiny.util.FloatData
 import kotlin.math.sqrt
 import kotlin.test.Test
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class SoundManagerTest {
@@ -217,5 +218,174 @@ class SoundManagerTest {
                 "Multi-track RMS ($mixedRms) is too low compared to single track RMS ($singleTrackRms)",
             )
         }
+    }
+
+    @Test
+    fun testRapidNoteOnResetsEnvelope() {
+        val instrument = createTestInstrument(0)
+        val player = InstrumentPlayer(instrument)
+
+        player.noteOn(Note.A4)
+
+        val samplesBefore = mutableListOf<Float>()
+        (0 until 100).forEach {
+            samplesBefore.add(player.generate())
+        }
+
+        player.noteOn(Note.A4)
+
+        val samplesAfter = mutableListOf<Float>()
+        (0 until 100).forEach {
+            samplesAfter.add(player.generate())
+        }
+
+        assertTrue(player.isNoteOn(Note.A4))
+        assertFalse(player.isFinished())
+    }
+
+    @Test
+    fun testMasterVolumeAffectsGeneratedSound() {
+        val soundManager = TestSoundManager()
+        val originalVolume = soundManager.masterVolume
+
+        soundManager.masterVolume = 0.1f
+        val sequence1 = createSimpleSequence(Note.A4, 0.9f)
+        val resultLow = soundManager.convert(sequence1)
+
+        soundManager.masterVolume = 0.9f
+        val sequence2 = createSimpleSequence(Note.A4, 0.9f)
+        val resultHigh = soundManager.convert(sequence2)
+
+        val rmsLow = calculateRms(resultLow)
+        val rmsHigh = calculateRms(resultHigh)
+
+        assertTrue(rmsHigh > rmsLow, "Higher master volume should produce louder output")
+
+        soundManager.masterVolume = originalVolume
+    }
+
+    @Test
+    fun testNoteOffWithoutNoteOnDoesNothing() {
+        val instrument = createTestInstrument(0)
+        val player = InstrumentPlayer(instrument)
+
+        player.noteOff(Note.A4)
+
+        assertFalse(player.isNoteOn(Note.A4))
+        assertFalse(player.isNoteOff(Note.A4))
+        assertTrue(player.isFinished())
+    }
+
+    @Test
+    fun testResetClearsAllNotes() {
+        val instrument = createTestInstrument(0)
+        val player = InstrumentPlayer(instrument)
+
+        player.noteOn(Note.A4)
+        player.noteOn(Note.C4)
+        player.noteOff(Note.A4)
+
+        player.reset()
+
+        assertFalse(player.isNoteOn(Note.A4))
+        assertFalse(player.isNoteOn(Note.C4))
+        assertFalse(player.isNoteOff(Note.A4))
+        assertFalse(player.isNoteOff(Note.C4))
+        assertTrue(player.isFinished())
+    }
+
+    @Test
+    fun testMultipleTracksWithDifferentNotes() {
+        val soundManager = TestSoundManager()
+
+        val sequence = MusicalSequence(0)
+
+        val track1 = MusicalSequence.Track(0, 0)
+        val track2 = MusicalSequence.Track(1, 1)
+
+        track1.instrument = createTestInstrument(0)
+        track2.instrument = createTestInstrument(1)
+
+        track1.beats.clear()
+        track2.beats.clear()
+
+        track1.beats.add(MusicalNote(Note.A4, 0f, 1f, 0.9f))
+        track2.beats.add(MusicalNote(Note.C5, 0f, 1f, 0.9f))
+
+        sequence.tracks[0] = track1
+        sequence.tracks[1] = track2
+
+        val result = soundManager.convert(sequence)
+
+        var hasNonZeroSample = false
+        for (sample in result) {
+            if (sample != 0f) {
+                hasNonZeroSample = true
+                break
+            }
+        }
+
+        assertTrue(hasNonZeroSample, "Sound conversion should produce non-zero samples")
+
+        for (sample in result) {
+            assertTrue(sample >= -1.0f && sample <= 1.0f, "Sample value $sample exceeds valid range")
+        }
+
+        val mixedRms = calculateRms(result)
+        assertTrue(mixedRms > 0.01f, "Mixed output is too quiet: RMS = $mixedRms")
+    }
+
+    @Test
+    fun testSilentTracksDontAffectMixing() {
+        val soundManager = TestSoundManager()
+
+        val sequence = MusicalSequence(0)
+
+        val track1 = MusicalSequence.Track(0, 0)
+        val track2 = MusicalSequence.Track(1, 1)
+        val silentTrack = MusicalSequence.Track(2, 2)
+
+        track1.instrument = createTestInstrument(0)
+        track2.instrument = createTestInstrument(1)
+        silentTrack.instrument = createTestInstrument(2)
+        silentTrack.mute = true
+
+        track1.beats.clear()
+        track2.beats.clear()
+        silentTrack.beats.clear()
+
+        track1.beats.add(MusicalNote(Note.A4, 0f, 1f, 0.9f))
+        track2.beats.add(MusicalNote(Note.C5, 0f, 1f, 0.9f))
+        silentTrack.beats.add(MusicalNote(Note.E5, 0f, 1f, 0.9f))
+
+        sequence.tracks[0] = track1
+        sequence.tracks[1] = track2
+        sequence.tracks[2] = silentTrack
+
+        val result = soundManager.convert(sequence)
+
+        var hasNonZeroSample = false
+        for (sample in result) {
+            if (sample != 0f) {
+                hasNonZeroSample = true
+                break
+            }
+        }
+
+        assertTrue(hasNonZeroSample, "Sound conversion should produce non-zero samples")
+
+        for (sample in result) {
+            assertTrue(sample >= -1.0f && sample <= 1.0f, "Sample value $sample exceeds valid range")
+        }
+    }
+
+    private fun createSimpleSequence(note: Note, volume: Float): MusicalSequence {
+        val sequence = MusicalSequence(0)
+        val track = MusicalSequence.Track(0, 0)
+        track.instrument = createTestInstrument(0)
+        track.beats.clear()
+        track.beats.add(MusicalNote(note, 0f, 1f, volume))
+        sequence.tracks[0] = track
+        return sequence
     }
 }

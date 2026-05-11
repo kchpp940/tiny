@@ -30,19 +30,20 @@ class WebSoundManager : SoundManager() {
 
     private var nextStartTime: Double = 0.0
 
-    private val instrumentPlayers = MutableFixedSizeList<InstrumentPlayer>(MAX_INSTRUMENTS)
+    private val activeInstrumentPlayers = mutableMapOf<Note, InstrumentPlayer>()
+    private val gainNode by lazy { audioContext.createGain() }
 
     private lateinit var audioWorkletNode: AudioWorkletNode
 
     override fun initSoundManager(inputHandler: InputHandler) {
         audioContext = AudioContext()
+        gainNode.gain.value = masterVolume
+        gainNode.connect(audioContext.destination)
+
         audioContext.onstatechange = EventHandler {
-            // See: https://developer.mozilla.org/en-US/docs/Web/API/BaseAudioContext/state#resuming_interrupted_play_states_in_ios_safari
-            // Resume the audio context if interrupted, only on iOS
             if (audioContext.state != AudioContextState.running) {
                 audioContext.resumeAsync()
             }
-            // Note: ready flag is set in initializeAudioWorklet() after audioWorkletNode is initialized
         }
         if (audioContext.state != AudioContextState.running) {
             inputHandler.onFirstUserInteraction {
@@ -60,11 +61,9 @@ class WebSoundManager : SoundManager() {
         nextStartTime = audioContext.currentTime
 
         soundContext.launch {
-            // Load the bundled worklet from Vite assets
             val result = audioContext.audioWorklet.addModule(SynthesizerAudioWorklet)
             audioWorkletNode = AudioWorkletNode(audioContext, AudioWorkletProcessorName("SynthesizerProcessor"))
-            val destinationNode = audioContext.destination
-            audioWorkletNode.connect(destinationNode)
+            audioWorkletNode.connect(gainNode)
             ready = true
         }
     }
@@ -75,14 +74,28 @@ class WebSoundManager : SoundManager() {
     ) {
         if (!ready) return
 
-        // Get or create instrument player for this note
-        val instrumentPlayer = InstrumentPlayer(instrument)
-        instrumentPlayers.add(instrumentPlayer)
+        val existingPlayer = activeInstrumentPlayers[note]
+        if (existingPlayer != null) {
+            existingPlayer.reset()
+            existingPlayer.noteOn(note)
+            val frequency = noteToFrequency(note)
+            val instrumentJson = Json.encodeToString(instrument)
+            audioWorkletNode.port.postMessage(
+                json(
+                    "type" to "noteOn",
+                    "note" to note.ordinal,
+                    "frequency" to frequency,
+                    "instrument" to instrumentJson,
+                    "reset" to true,
+                ),
+            )
+            return
+        }
 
-        // Trigger note on
+        val instrumentPlayer = InstrumentPlayer(instrument)
+        activeInstrumentPlayers[note] = instrumentPlayer
         instrumentPlayer.noteOn(note)
 
-        // Send noteOn event to audio worklet
         val frequency = noteToFrequency(note)
         val instrumentJson = Json.encodeToString(instrument)
 
@@ -94,22 +107,21 @@ class WebSoundManager : SoundManager() {
                 "instrument" to instrumentJson,
             ),
         )
+
+        gainNode.gain.value = masterVolume
     }
 
     private fun noteToFrequency(note: Note): Double {
-        // A4 = 440 Hz, using MIDI note numbers
-        // C0 = MIDI 12, A4 = MIDI 69
-        val midiNote = note.ordinal + 12 // Assuming Note enum starts at C0
+        val midiNote = note.ordinal + 12
         return 440.0 * 2.0.pow((midiNote - 69) / 12.0)
     }
 
     override fun noteOff(note: Note) {
         if (!ready) return
 
-        // Find the instrument player for this note
-        instrumentPlayers.forEach { it.noteOff(note) }
+        activeInstrumentPlayers[note]?.noteOff(note)
+        activeInstrumentPlayers.remove(note)
 
-        // Send noteOff event to audio worklet
         audioWorkletNode.port.postMessage(
             json(
                 "type" to "noteOff",
@@ -118,17 +130,6 @@ class WebSoundManager : SoundManager() {
         )
     }
 
-    /**
-     * Play audio data from a ChunkGenerator using standard Web Audio API nodes.
-     * This method extracts all audio data from the generator, creates an AudioBuffer,
-     * and plays it using an AudioBufferSourceNode (bypassing the AudioWorklet).
-     *
-     * @param chunkGenerator The generator containing the audio sample data
-     * @param loop Whether to loop the audio playback
-     * @return AudioBufferSourceNode that can be used to control playback (e.g., stop())
-     * @throws IllegalStateException if the AudioContext is not ready
-     * @throws IllegalArgumentException if the ChunkGenerator produces no audio data
-     */
     fun playChunkGenerator(
         chunkGenerator: ChunkGenerator,
         loop: Boolean = false,
@@ -137,25 +138,24 @@ class WebSoundManager : SoundManager() {
             throw IllegalStateException("AudioContext is not ready")
         }
 
-        // Extract all audio data from the chunk generator
-        val audioData = mutableListOf<Float>()
-        val chunkSizeToRequest = 2205 // ~50ms at 44.1kHz (SAMPLE_RATE * 0.05)
+        if (chunkGenerator is BufferedChunkGenerator) {
+            chunkGenerator.reset()
+        }
 
-        // Generate chunks until we've extracted all data
+        val audioData = mutableListOf<Float>()
+        val chunkSizeToRequest = 2205
+
         var continueReading = true
         while (continueReading) {
             val chunk = chunkGenerator.generateChunk(chunkSizeToRequest)
 
             if (chunk.size == 0) {
-                // No more data available
                 continueReading = false
             } else {
-                // Copy chunk data to our accumulator
                 for (i in 0 until chunk.size) {
                     audioData.add(chunk[i])
                 }
 
-                // If we got less than requested, we're likely at the end
                 if (chunk.size < chunkSizeToRequest) {
                     continueReading = false
                 }
@@ -166,31 +166,24 @@ class WebSoundManager : SoundManager() {
             throw IllegalArgumentException("ChunkGenerator produced no audio data")
         }
 
-        // Create AudioBuffer
         val sampleCount = audioData.size
         val audioBuffer = audioContext.createBuffer(
-            // Mono
             numberOfChannels = 1,
             length = sampleCount,
-            // 44.1 kHz
             sampleRate = SAMPLE_RATE.toFloat(),
         )
 
-        // Get the channel data and copy our float samples
         val channelData = audioBuffer.getChannelData(0)
         for (i in 0 until sampleCount) {
-            channelData[i] = audioData[i]
+            channelData[i] = audioData[i] * masterVolume
         }
 
-        // Create buffer source node
         val sourceNode = audioContext.createBufferSource()
         sourceNode.buffer = audioBuffer
         sourceNode.loop = loop
 
-        // Connect directly to destination (bypass AudioWorklet)
-        sourceNode.connect(audioContext.destination)
+        sourceNode.connect(gainNode)
 
-        // Start playback immediately
         sourceNode.start()
 
         return sourceNode
@@ -200,6 +193,12 @@ class WebSoundManager : SoundManager() {
         val handler = WebSoundHandler(BufferedChunkGenerator(buffer), this)
         addSoundHandler(handler)
         return handler
+    }
+
+    fun updateMasterVolume() {
+        if (::audioContext.isInitialized) {
+            gainNode.gain.value = masterVolume
+        }
     }
 
     companion object {
